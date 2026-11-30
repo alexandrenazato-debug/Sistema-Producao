@@ -1,0 +1,27 @@
+C:\Producao_Prometal_v2\nssm-2.24\win64\nssm.exe" install Producao_Prometal8088
+
+Path:
+C:\Users\administrador\AppData\Local\Python\pythoncore-3.14-64\python.exe
+
+Startup directory:
+C:\Producao_Prometal_v2
+
+Arguments:
+app.py
+
+
+Remover serviço antigo
+Primeiro pare o serviço antigo
+
+Abra CMD ou PowerShell como Administrador e execute:
+
+sc stop ProducaoPrometal
+
+Aguarde alguns segundos.
+
+2. Remova o serviço
+sc delete ProducaoPrometal
+
+Você deverá receber:
+
+[SC] DeleteService SUCCESS

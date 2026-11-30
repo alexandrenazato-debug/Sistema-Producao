@@ -1,0 +1,80 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8088,
+    "refresh_seconds": 5
+  },
+  "workbooks": {
+    "leve": {
+      "nome": "Produção Leve",
+      "arquivo": "\\\\192.168.0.248\\dados\\PCP\\1 - PROGRAMAÇÃO  - OP'S\\1- PROGRAMAÇÃO GERAL FÁBRICA\\1 - ESTAMPARIA - PESADA - AUTO - LEVE\\PROG_LEVE_19_22_23_24_25_36.xlsm",
+      "maquinas": [
+        "MQPRN0019",
+        "MQPRN0022",
+        "MQPRN0036",
+        "MQPRN0023",
+        "MQPRN0024",
+        "MQPRN0025"
+      ]
+    },
+    "pesada": {
+      "nome": "Produção Pesada",
+      "arquivo": "\\\\192.168.0.248\\dados\\PCP\\1 - PROGRAMAÇÃO  - OP'S\\1- PROGRAMAÇÃO GERAL FÁBRICA\\1 - ESTAMPARIA - PESADA - AUTO - LEVE\\PROG_PESADA_14_17_18_29_35 - REV 2.xlsm",
+      "maquinas": [
+        "MQPRN0014",
+        "MQPRN0017",
+        "MQPRN0018",
+        "MQPRN0029",
+        "MQPRN0035",
+        "MQPRN0034",
+        "MQPRN0049",
+        "MQPRN0052",
+        "MQPRN0053",
+        "MQPRN0056",
+        "MQPRN0057",
+        "MQPRN0058"
+      ],
+      "arquivos": [
+        "\\\\192.168.0.248\\dados\\PCP\\1 - PROGRAMAÇÃO  - OP'S\\1- PROGRAMAÇÃO GERAL FÁBRICA\\1 - ESTAMPARIA - PESADA - AUTO - LEVE\\PROG_PESADA_14_17_18_29_35 - REV 2.xlsm",
+        "\\\\192.168.0.248\\dados\\PCP\\1 - PROGRAMAÇÃO  - OP'S\\1- PROGRAMAÇÃO GERAL FÁBRICA\\1 - ESTAMPARIA - PESADA - AUTO - LEVE\\PROG_PESADA_34_49_52_53_56_57_58 - REV1.xlsm"
+      ]
+    },
+    "guilhotina": {
+      "nome": "Produção Guilhotina",
+      "arquivo": "\\\\192.168.0.248\\dados\\PCP\\1 - PROGRAMAÇÃO  - OP'S\\1- PROGRAMAÇÃO GERAL FÁBRICA\\1 - ESTAMPARIA - PESADA - AUTO - LEVE\\PROG_GUILHOTINA_2_3 - REV 4.xlsm",
+      "maquinas": [
+        "MQGUI"
+      ]
+    },
+    "automatizada": {
+      "nome": "Produção Automatizada",
+      "arquivo": "\\\\192.168.0.248\\dados\\PCP\\1 - PROGRAMAÇÃO  - OP'S\\1- PROGRAMAÇÃO GERAL FÁBRICA\\1 - ESTAMPARIA - PESADA - AUTO - LEVE\\PCP\\PROG_AUTO_39_40_50_51_54_55 (PCP).xlsm",
+      "maquinas": [
+        "MQPRN0039",
+        "MQPRN0040",
+        "MQPRN0050",
+        "MQPRN0051",
+        "MQPRN0054",
+        "MQPRN0055"
+      ]
+    },
+    "solda": {
+      "nome": "Solda",
+      "arquivo": "\\\\192.168.0.248\\dados\\PCP\\1 - PROGRAMAÇÃO  - OP'S\\1- PROGRAMAÇÃO GERAL FÁBRICA\\3 - SOLDA\\PROG_SOLDA_1_2_4_9_10_11_12.xlsm",
+      "maquinas": [
+        "MQPON0001",
+        "MQPON0004",
+        "MQPON0010",
+        "MQPON0011",
+        "MQPON0012",
+        "MQSOL0002",
+        "MQPON0009"
+      ]
+    }
+  },
+  "dashboard_auth": {
+    "username": "pcp",
+    "salt": "94ebbed16556d00bf4564e1f002c937c",
+    "password_hash": "143154cf593eaf11ed900588123d0013dc220ff7846570a44da04644b2d8b6c3"
+  }
+}

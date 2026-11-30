@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Programação de Produção - Prometal</title>
+<link rel="icon" type="image/png" href="/logo-prometal.png">
+<link rel="stylesheet" href="/style.css?v=4.1">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/logo-prometal.png" alt="Prometal" class="logo-prometal">
+    <div class="brand-text">
+      <div class="eyebrow">PROMETAL</div>
+      <h1>Programação de Produção</h1>
+    </div>
+  </div>
+  <div class="header-actions">
+    <button id="fullscreen">Tela cheia</button>
+    <span id="connection" class="online">● ONLINE</span>
+  </div>
+</header>
+
+<main>
+  <section id="home">
+    <div class="page-title">
+      <h2>Selecione o setor</h2>
+      <p>Escolha a programação que deseja visualizar.</p>
+    </div>
+    <div id="home-actions" class="home-actions">
+      <button id="dashboard-pcp" type="button" class="dashboard-button" onclick="openDashboard()">
+        <span class="dashboard-icon">▥</span>
+        <span><strong>Dashboard PCP</strong><small>Comparar o snapshot das 06h com a programação atual</small></span>
+      </button>
+    </div>
+    <div id="groups" class="cards"></div>
+  </section>
+
+  <section id="machines" class="hidden">
+    <div class="toolbar">
+      <button id="back">← Voltar</button>
+      <div>
+        <h2 id="group-title"></h2>
+        <div class="sub">Selecione a máquina</div>
+      </div>
+    </div>
+    <div id="machine-cards" class="cards"></div>
+  </section>
+
+  <section id="production" class="hidden">
+    <div class="toolbar production-toolbar">
+      <button id="back2">← Máquinas</button>
+      <div class="machine-heading">
+        <h2 id="machine-title"></h2>
+        <div id="source" class="sub"></div>
+      </div>
+      <div class="status-box">
+        <span id="connection2" class="online">● ONLINE</span>
+        <span>Atualização: <strong id="last-update">—</strong></span>
+        <span>Arquivo: <strong id="file-modified">—</strong></span>
+      </div>
+    </div>
+
+    <div id="message" class="message hidden"></div>
+
+    <div class="filters">
+      <input id="filter" type="search" placeholder="Filtrar cliente, OP, código ou descrição...">
+      <label><input id="show-empty" type="checkbox"> mostrar linhas vazias</label>
+      <span id="row-counter" class="row-counter"></span>
+      <span class="sel-hint">Dica: clique ou arraste nas células para ver a soma (Ctrl = várias, Shift = intervalo, clique no título = coluna)</span>
+    </div>
+
+    <div class="table-wrap">
+      <table id="grid">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="dashboard" class="hidden">
+    <div class="toolbar dashboard-toolbar">
+      <button id="dashboard-back">← Voltar</button>
+      <div class="dashboard-auth-actions"><span id="dashboard-user"></span><button id="dashboard-logout" class="secondary-button">Sair</button></div>
+      <div>
+        <h2>Dashboard PCP</h2>
+        <div class="sub">Confronto da fotografia das 06h com a programação atual</div>
+      </div>
+    </div>
+
+    <div id="dashboard-message" class="message hidden"></div>
+
+    <div class="dashboard-filters">
+      <label>Data do snapshot
+        <select id="dashboard-date"></select>
+      </label>
+      <label>Setor
+        <select id="dashboard-group"></select>
+      </label>
+      <label>Máquina
+        <select id="dashboard-machine"></select>
+      </label>
+      <button id="dashboard-refresh">Atualizar</button>
+    </div>
+
+    <div class="dashboard-note">
+      <strong>Como ler:</strong> a comparação mantém as cores da programação original.
+      A <strong>Produção 24h</strong> de cada linha é calculada pela regra de três: <strong>SALDO ÷ HRS NEC. × 24</strong>, limitada ao saldo disponível.
+      Esse valor é uma <strong>estimativa de capacidade para 24h</strong>, não uma confirmação física do que foi produzido.
+    </div>
+
+    <div class="summary-cards">
+      <div class="summary-card"><span>Saldo às 06h</span><strong id="sum-snapshot">0</strong></div>
+      <div class="summary-card"><span>Saldo atual</span><strong id="sum-current">0</strong></div>
+      <div class="summary-card"><span>Variação do saldo</span><strong id="sum-variation">0</strong></div>
+      <div class="summary-card"><span>Máquinas analisadas</span><strong id="sum-machines">0</strong></div>
+    </div>
+
+    <div id="dashboard-machines" class="dashboard-machines"></div>
+
+    <div id="dashboard-detail" class="hidden">
+      <div class="detail-title">
+        <div>
+          <h3 id="detail-heading"></h3>
+          <div class="sub">Comparação visual: fotografia das 06h × programação atual</div>
+        </div>
+        <button id="detail-close">Fechar comparação</button>
+      </div>
+      <div class="visual-compare-note">
+        A coluna <strong>06h</strong> é uma cópia congelada da programação registrada no snapshot.
+        A coluna <strong>Atual</strong> é lida diretamente da planilha neste momento. Assim você consegue ver exatamente
+        quais clientes/peças estavam na tela às 06h e o que está na tela agora.
+        <br><strong>Somar células:</strong> clique em uma célula (Ctrl+clique para várias, Shift+clique ou arraste para um intervalo, clique no título para a coluna toda). A soma aparece na barra azul no rodapé da tela. Esc limpa.
+      </div>
+      <div class="visual-compare">
+        <div class="compare-panel">
+          <div class="compare-panel-title"><span>FOTOGRAFIA DAS 06h</span><span id="snapshot-meta"></span></div>
+          <div class="table-wrap compare-table-wrap"><table id="snapshot-grid"><thead></thead><tbody></tbody></table></div>
+        </div>
+        <div class="compare-panel">
+          <div class="compare-panel-title"><span>PROGRAMAÇÃO ATUAL</span><span id="current-meta"></span></div>
+          <div class="table-wrap compare-table-wrap"><table id="current-grid"><thead></thead><tbody></tbody></table></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="dashboard-login" class="auth-overlay hidden">
+    <div class="auth-modal">
+      <div class="auth-brand">PROMETAL</div>
+      <h3>Acesso ao Dashboard PCP</h3>
+      <p>Informe o usuário e a senha para acessar a comparação da programação.</p>
+      <form id="dashboard-login-form">
+        <label>Usuário<input id="dashboard-username" type="text" autocomplete="username" required></label>
+        <label>Senha<input id="dashboard-password" type="password" autocomplete="current-password" required></label>
+        <div id="dashboard-login-error" class="auth-error hidden"></div>
+        <div class="auth-actions"><button type="submit">Entrar</button><button type="button" id="dashboard-login-cancel" class="secondary-button">Cancelar</button></div>
+      </form>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer">Created by A.NAZATO TI</footer>
+
+<script src="/app.js?v=4.1"></script>
+</body>
+</html>

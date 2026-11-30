@@ -1,0 +1,1 @@
+# V2 usa somente a biblioteca padrão do Python. Nenhum pacote externo é necessário.

@@ -1,0 +1,57 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8088,
+    "refresh_seconds": 5
+  },
+  "workbooks": {
+    "leve": {
+      "nome": "Produção Leve",
+      "arquivo": "\\\\SERVIDOR\\PUBLICO\\PCP\\1-PROGRAMAÇÃO GERAL FÁBRICA\\PROG_LEVE_19_22_23_24_25_36.xlsm",
+      "maquinas": [
+        "MQPRN0019",
+        "MQPRN0022",
+        "MQPRN0036",
+        "MQPRN0023",
+        "MQPRN0024",
+        "MQPRN0025"
+      ]
+    },
+    "pesada": {
+      "nome": "Produção Pesada",
+      "arquivo": "\\\\SERVIDOR\\PUBLICO\\PCP\\1-PROGRAMAÇÃO GERAL FÁBRICA\\PROG_PESADA_14_17_18_29_35 - REV 2.xlsm",
+      "maquinas": [
+        "MQPRN0014",
+        "MQPRN0017",
+        "MQPRN0018",
+        "MQPRN0029",
+        "MQPRN0035"
+      ]
+    },
+    "automatizada": {
+      "nome": "Produção Automatizada",
+      "arquivo": "\\\\SERVIDOR\\PUBLICO\\PCP\\1-PROGRAMAÇÃO GERAL FÁBRICA\\PROG_AUTO_39_40_50_51_54_55 - REV1.xlsm",
+      "maquinas": [
+        "MQPRN0039",
+        "MQPRN0040",
+        "MQPRN0050",
+        "MQPRN0051",
+        "MQPRN0054",
+        "MQPRN0055"
+      ]
+    },
+    "solda": {
+      "nome": "Solda",
+      "arquivo": "\\\\SERVIDOR\\PUBLICO\\PCP\\1-PROGRAMAÇÃO GERAL FÁBRICA\\PROG_SOLDA_1_2_4_9_10_11_12.xlsm",
+      "maquinas": [
+        "MQPON0001",
+        "MQPON0004",
+        "MQPON0010",
+        "MQPON0011",
+        "MQPON0012",
+        "MQSOL0002",
+        "MQPON0009"
+      ]
+    }
+  }
+}
