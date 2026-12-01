@@ -986,6 +986,8 @@ class Handler(SimpleHTTPRequestHandler):
             impressao.printer_for(machine, cfg)
         except impressao.PrintError as err:
             printer_error = err.message
+        default_printer = cfg["printers"].get(str(machine).strip().upper())
+        blocked = cfg["enabled"] is not None and str(machine).strip().upper() not in cfg["enabled"]
         try:
             data = get_group_machine(group, machine, force_reload=True)
         except Exception as exc:
@@ -996,6 +998,9 @@ class Handler(SimpleHTTPRequestHandler):
             "max_labels": cfg["max_labels"],
             "printer_ready": printer_error is None,
             "printer_error": printer_error,
+            "printing_blocked": blocked,
+            "default_printer": default_printer,
+            "printers": impressao.printer_options(cfg),
             "rows": impressao.printable_rows(data.get("rows", [])),
         })
 

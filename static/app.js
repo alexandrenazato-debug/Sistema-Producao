@@ -933,7 +933,8 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
     const rows = s.rows.filter(r => !filter ||
       [r.op, r.cod, r.descricao, r.cliente].some(v => String(v || "").toLowerCase().includes(filter)));
     body.innerHTML = `
-      ${s.printerError ? message("error", s.printerError) : ""}
+      ${s.blocked ? message("error", s.printerError) : ""}
+      ${!s.blocked && !s.defaultPrinter ? message("info", "Esta máquina não tem impressora padrão. Selecione uma impressora abaixo.") : ""}
       ${errorText ? message("error", errorText) : ""}
       <input type="search" class="print-filter" placeholder="Filtrar OP, código, descrição ou cliente..." value="${escapeHtml(s.filter || "")}">
       <div class="print-list">
@@ -951,30 +952,39 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
           : `<div class="print-empty">${s.rows.length ? "Nenhuma linha corresponde ao filtro." : "Nenhuma linha com OP nesta planilha."}</div>`}
       </div>
       <div class="print-qty">
+        <label class="print-printer">Impressora
+          <select class="printer">
+            ${s.defaultPrinter ? "" : `<option value="" ${s.printer ? "" : "selected"}>Selecione...</option>`}
+            ${s.printers.map(p => `<option value="${escapeHtml(p.ip)}" ${p.ip === s.printer ? "selected" : ""}>${escapeHtml(p.ip === s.defaultPrinter ? "★ Padrão da máquina — " : "")}${escapeHtml(p.label)}</option>`).join("")}
+          </select>
+        </label>
         <label>Quantidade de etiquetas
           <input type="number" class="qty" min="1" max="${s.max}" step="1" value="${escapeHtml(String(s.qty || 1))}">
         </label>
         <small>Máximo de ${s.max} etiquetas por impressão.</small>
       </div>
       <div class="auth-actions">
-        <button type="button" class="go" ${s.printerError ? "disabled" : ""}>Continuar</button>
+        <button type="button" class="go" ${s.blocked ? "disabled" : ""}>Continuar</button>
         <button type="button" class="secondary-button cancel">Cancelar</button>
       </div>`;
 
+    const keep = () => { s.qty = body.querySelector(".qty").value; s.printer = body.querySelector(".printer").value; };
     const filterInput = body.querySelector(".print-filter");
     filterInput.addEventListener("input", () => {
-      s.filter = filterInput.value; s.qty = body.querySelector(".qty").value;
+      s.filter = filterInput.value; keep();
       renderSelect();
       const f = body.querySelector(".print-filter"); f.focus(); f.setSelectionRange(f.value.length, f.value.length);
     });
     body.querySelectorAll("tbody tr").forEach(tr => tr.addEventListener("click", () => {
-      s.selected = Number(tr.dataset.index); s.qty = body.querySelector(".qty").value; renderSelect();
+      s.selected = Number(tr.dataset.index); keep(); renderSelect();
     }));
     body.querySelector(".cancel").addEventListener("click", close);
     body.querySelector(".go").addEventListener("click", () => {
-      const qtyText = body.querySelector(".qty").value.trim();
+      keep();
+      const qtyText = String(s.qty).trim();
       s.qty = qtyText;
       if (s.selected === null || s.selected === undefined) return renderSelect("Selecione a linha que deseja imprimir.");
+      if (!s.printer) return renderSelect("Selecione a impressora.");
       if (!/^\d+$/.test(qtyText)) return renderSelect("Quantidade inválida. Informe um número inteiro.");
       const q = Number(qtyText);
       if (q < 1 || q > s.max) return renderSelect(`Quantidade inválida. Informe de 1 a ${s.max}.`);
@@ -993,6 +1003,7 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
         <div><span>OP selecionada</span><strong class="mono">${escapeHtml(row.op)}</strong></div>
         <div><span>Cód. interno</span><strong>${escapeHtml(row.cod)}</strong></div>
         <div><span>Quantidade</span><strong>${escapeHtml(s.qty)} etiqueta(s)</strong></div>
+        <div class="wide ${s.printer === s.defaultPrinter ? "" : "printer-changed"}"><span>Impressora</span><strong>${escapeHtml(s.printer)}${s.printer === s.defaultPrinter ? " (padrão da máquina)" : " — ATENÇÃO: diferente da impressora padrão da máquina"}</strong></div>
         <div class="wide"><span>Descrição</span><strong>${escapeHtml(row.descricao)}</strong></div>
       </div>
       <div class="print-status"></div>
@@ -1020,7 +1031,7 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           group: s.group, machine: s.machine, op: row.op, cod: row.cod,
-          index: row.index, quantity: Number(s.qty), request_id: s.request_id,
+          index: row.index, quantity: Number(s.qty), request_id: s.request_id, printer: s.printer,
         }),
         signal: controller.signal,
       });
@@ -1057,7 +1068,7 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
       <div class="print-result ${kind}">
         <strong>${escapeHtml(title)}</strong>
         <p>${escapeHtml(text)}</p>
-        <small>Máquina ${escapeHtml(state.machine)} · OP ${escapeHtml(row.op)} · ${escapeHtml(state.qty)} etiqueta(s)</small>
+        <small>Máquina ${escapeHtml(state.machine)} · OP ${escapeHtml(row.op)} · ${escapeHtml(state.qty)} etiqueta(s) · Impressora ${escapeHtml(state.printer)}</small>
       </div>
       <div class="auth-actions">
         ${kind === "error" ? `<button type="button" class="retry">Tentar novamente</button>` : ""}
@@ -1080,6 +1091,10 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
       state.rows = data.rows || [];
       state.max = data.max_labels || 10;
       state.printerError = data.printer_ready ? null : data.printer_error;
+      state.blocked = !!data.printing_blocked;
+      state.printers = data.printers || [];
+      state.defaultPrinter = data.default_printer || "";
+      state.printer = state.defaultPrinter;
       renderSelect();
     } catch (error) {
       if (!state) return;

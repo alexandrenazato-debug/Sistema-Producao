@@ -447,3 +447,6 @@ body.has-selection{padding-bottom:90px}
 .print-result.ok{background:#e6f6ec;color:#14532d}
 .print-result.warn{background:#fff4d6;color:#7a4d00}
 .print-result.error{background:#fde8e8;color:#9b1c1c}
+.print-printer select{padding:9px 10px;border:1px solid #cdd6dd;border-radius:7px;font:inherit;font-size:14px;max-width:420px}
+.print-qty{flex-wrap:wrap}
+.print-confirm .printer-changed{background:#fff4d6;color:#7a4d00}

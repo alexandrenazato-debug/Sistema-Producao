@@ -86,6 +86,39 @@ def printer_for(machine, cfg):
     return ip
 
 
+def printer_options(cfg):
+    """Impressoras cadastradas (sem repetir IP), com as máquinas que cada uma atende."""
+    by_ip = {}
+    for machine, ip in cfg["printers"].items():
+        by_ip.setdefault(ip, []).append(machine)
+    options = []
+    for ip in sorted(by_ip, key=lambda v: tuple(int(p) if p.isdigit() else 0 for p in v.split("."))):
+        machines = sorted(by_ip[ip])
+        options.append({"ip": ip, "label": f"{ip} ({', '.join(machines)})", "machines": machines})
+    return options
+
+
+def resolve_printer(machine, chosen_ip, cfg):
+    """Impressora que será usada no pedido.
+
+    Padrão: a impressora vinculada à máquina. O operador pode escolher outra,
+    mas SOMENTE entre as impressoras cadastradas no impressoras.json; qualquer
+    outro IP é recusado. Retorna (ip, padrao_da_maquina).
+    """
+    key = str(machine).strip().upper()
+    if cfg["enabled"] is not None and key not in cfg["enabled"]:
+        raise PrintError("A impressão de etiquetas ainda não foi liberada para esta máquina.", "validacao", 403)
+    default_ip = cfg["printers"].get(key)
+    chosen = str(chosen_ip or "").strip()
+    if chosen:
+        if chosen not in set(cfg["printers"].values()):
+            raise PrintError("Impressora inválida. Escolha uma impressora da lista.", "validacao")
+        return chosen, chosen == default_ip
+    if not default_ip:
+        raise PrintError("Impressora não configurada para esta máquina. Selecione uma impressora da lista.", "validacao", 404)
+    return default_ip, True
+
+
 def validate_quantity(raw, max_labels):
     """Aceita somente inteiro de 1 até o limite. Rejeita zero, negativo, decimal e texto."""
     if isinstance(raw, bool):
@@ -442,8 +475,9 @@ def handle_print_request(payload, client_ip, read_rows, now=None, sender=send_to
         if not group or not machine:
             raise PrintError("Máquina não informada.", "validacao")
 
-        ip = printer_for(machine, cfg)
+        ip, is_default = resolve_printer(machine, payload.get("printer"), cfg)
         entry["impressora_ip"] = ip
+        entry["impressora_padrao_da_maquina"] = is_default
         qty = validate_quantity(payload.get("quantity"), cfg["max_labels"])
         entry["quantidade"] = qty
 
@@ -465,8 +499,10 @@ def handle_print_request(payload, client_ip, read_rows, now=None, sender=send_to
         result = {
             "ok": True,
             "stage": "enviado",
-            "message": f"{qty} etiqueta(s) enviada(s) para a impressora da máquina {machine}.",
+            "message": f"{qty} etiqueta(s) enviada(s) para a impressora {ip}"
+                       + (" (padrão da máquina)." if is_default else " (escolhida manualmente)."),
             "machine": machine,
+            "printer": ip,
             "op": entry["op"],
             "quantity": qty,
             "printed_at": now.strftime("%d/%m/%Y %H:%M"),
