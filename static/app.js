@@ -874,3 +874,221 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
       .observe(el, { attributes: true, attributeFilter: ["class"] });
   }
 })();
+
+/* ===== IMPRIMIR OP (etiqueta Zebra ZPL enviada pelo servidor) =====
+   O operador escolhe a linha e a quantidade nesta janela. O servidor valida
+   tudo, escolhe a impressora pela máquina (impressoras.json) e envia o ZPL.
+   A seleção de células da tabela NÃO é usada aqui.
+   =================================================================== */
+(function () {
+  const button = document.getElementById("print-op");
+  if (!button) return;
+
+  let state = null; // { group, machine, rows, max, selected, qty, request_id, sending }
+
+  function newRequestId() {
+    if (window.crypto && crypto.getRandomValues) {
+      const b = new Uint8Array(16); crypto.getRandomValues(b);
+      return [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+    }
+    return Date.now().toString(36) + Math.random().toString(36).slice(2);
+  }
+
+  function fmtNum(v) {
+    if (v === "" || v === null || v === undefined) return "";
+    const n = Number(v);
+    return Number.isFinite(n) ? new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(n) : String(v);
+  }
+
+  const overlay = document.createElement("div");
+  overlay.className = "auth-overlay hidden";
+  overlay.innerHTML = `<div class="auth-modal print-modal" role="dialog" aria-modal="true">
+    <div class="print-head">
+      <h3>Imprimir OP</h3>
+      <span class="print-machine"></span>
+    </div>
+    <div class="print-body"></div>
+  </div>`;
+  document.body.appendChild(overlay);
+  const body = overlay.querySelector(".print-body");
+
+  function close() {
+    if (state && state.sending) return; // não fecha durante o envio
+    overlay.classList.add("hidden");
+    state = null;
+  }
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !overlay.classList.contains("hidden")) { e.stopPropagation(); close(); }
+  }, true);
+
+  function message(kind, text) {
+    return `<div class="print-msg ${kind}">${escapeHtml(text)}</div>`;
+  }
+
+  // ---- Passo 1: escolher linha e quantidade ----
+  function renderSelect(errorText) {
+    const s = state;
+    const filter = (s.filter || "").toLowerCase();
+    const rows = s.rows.filter(r => !filter ||
+      [r.op, r.cod, r.descricao, r.cliente].some(v => String(v || "").toLowerCase().includes(filter)));
+    body.innerHTML = `
+      ${s.printerError ? message("error", s.printerError) : ""}
+      ${errorText ? message("error", errorText) : ""}
+      <input type="search" class="print-filter" placeholder="Filtrar OP, código, descrição ou cliente..." value="${escapeHtml(s.filter || "")}">
+      <div class="print-list">
+        ${rows.length ? `<table>
+          <thead><tr><th></th><th>OP- ORDEM</th><th>CÓD. INTERNO</th><th>DESCRIÇÃO</th><th>LOTE PLAN</th><th>SALDO</th></tr></thead>
+          <tbody>${rows.map(r => `
+            <tr class="${s.selected === r.index ? "sel" : ""}" data-index="${r.index}">
+              <td><input type="radio" name="print-row" ${s.selected === r.index ? "checked" : ""}></td>
+              <td class="mono">${escapeHtml(r.op)}</td>
+              <td>${escapeHtml(r.cod)}</td>
+              <td>${escapeHtml(r.descricao)}</td>
+              <td class="num">${escapeHtml(fmtNum(r.lote_plan))}</td>
+              <td class="num">${escapeHtml(fmtNum(r.saldo))}</td>
+            </tr>`).join("")}</tbody></table>`
+          : `<div class="print-empty">${s.rows.length ? "Nenhuma linha corresponde ao filtro." : "Nenhuma linha com OP nesta planilha."}</div>`}
+      </div>
+      <div class="print-qty">
+        <label>Quantidade de etiquetas
+          <input type="number" class="qty" min="1" max="${s.max}" step="1" value="${escapeHtml(String(s.qty || 1))}">
+        </label>
+        <small>Máximo de ${s.max} etiquetas por impressão.</small>
+      </div>
+      <div class="auth-actions">
+        <button type="button" class="go" ${s.printerError ? "disabled" : ""}>Continuar</button>
+        <button type="button" class="secondary-button cancel">Cancelar</button>
+      </div>`;
+
+    const filterInput = body.querySelector(".print-filter");
+    filterInput.addEventListener("input", () => {
+      s.filter = filterInput.value; s.qty = body.querySelector(".qty").value;
+      renderSelect();
+      const f = body.querySelector(".print-filter"); f.focus(); f.setSelectionRange(f.value.length, f.value.length);
+    });
+    body.querySelectorAll("tbody tr").forEach(tr => tr.addEventListener("click", () => {
+      s.selected = Number(tr.dataset.index); s.qty = body.querySelector(".qty").value; renderSelect();
+    }));
+    body.querySelector(".cancel").addEventListener("click", close);
+    body.querySelector(".go").addEventListener("click", () => {
+      const qtyText = body.querySelector(".qty").value.trim();
+      s.qty = qtyText;
+      if (s.selected === null || s.selected === undefined) return renderSelect("Selecione a linha que deseja imprimir.");
+      if (!/^\d+$/.test(qtyText)) return renderSelect("Quantidade inválida. Informe um número inteiro.");
+      const q = Number(qtyText);
+      if (q < 1 || q > s.max) return renderSelect(`Quantidade inválida. Informe de 1 a ${s.max}.`);
+      s.request_id = newRequestId(); // um pedido = um id; clique repetido não duplica
+      renderConfirm();
+    });
+  }
+
+  // ---- Passo 2: confirmação ----
+  function renderConfirm() {
+    const s = state;
+    const row = s.rows.find(r => r.index === s.selected);
+    body.innerHTML = `
+      <div class="print-confirm">
+        <div><span>Máquina</span><strong>${escapeHtml(s.machine)}</strong></div>
+        <div><span>OP selecionada</span><strong class="mono">${escapeHtml(row.op)}</strong></div>
+        <div><span>Cód. interno</span><strong>${escapeHtml(row.cod)}</strong></div>
+        <div><span>Quantidade</span><strong>${escapeHtml(s.qty)} etiqueta(s)</strong></div>
+        <div class="wide"><span>Descrição</span><strong>${escapeHtml(row.descricao)}</strong></div>
+      </div>
+      <div class="print-status"></div>
+      <div class="auth-actions">
+        <button type="button" class="confirm">Confirmar impressão</button>
+        <button type="button" class="secondary-button back">Voltar</button>
+      </div>`;
+    body.querySelector(".back").addEventListener("click", () => renderSelect());
+    body.querySelector(".confirm").addEventListener("click", () => send(row));
+  }
+
+  async function send(row) {
+    const s = state;
+    if (s.sending) return;
+    s.sending = true;
+    body.querySelectorAll("button").forEach(b => { b.disabled = true; });
+    body.querySelector(".print-status").innerHTML = message("info", "Enviando para a impressora...");
+    let data = null, status = 0;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30000);
+      const response = await fetch("/api/print", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          group: s.group, machine: s.machine, op: row.op, cod: row.cod,
+          index: row.index, quantity: Number(s.qty), request_id: s.request_id,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      status = response.status;
+      data = await response.json().catch(() => null);
+    } catch (_) {
+      data = null;
+    }
+    s.sending = false;
+    renderResult(row, data, status);
+  }
+
+  // ---- Passo 3: resultado ----
+  function renderResult(row, data, status) {
+    let kind, title, text;
+    if (data && data.ok) {
+      kind = "ok"; title = "Enviado à impressora";
+      text = data.message + " Confira a etiqueta na impressora.";
+    } else if (!data) {
+      kind = "warn"; title = "Resultado incerto";
+      text = "Não houve resposta do servidor. A etiqueta pode ou não ter sido enviada. Confira na impressora antes de tentar de novo.";
+    } else if (data.uncertain) {
+      kind = "warn"; title = "Resultado incerto";
+      text = data.error;
+    } else if (data.stage === "conexao") {
+      kind = "error"; title = "Falha de conexão";
+      text = data.error;
+    } else {
+      kind = "error"; title = "Não foi possível imprimir";
+      text = data.error || `Erro HTTP ${status}.`;
+    }
+    body.innerHTML = `
+      <div class="print-result ${kind}">
+        <strong>${escapeHtml(title)}</strong>
+        <p>${escapeHtml(text)}</p>
+        <small>Máquina ${escapeHtml(state.machine)} · OP ${escapeHtml(row.op)} · ${escapeHtml(state.qty)} etiqueta(s)</small>
+      </div>
+      <div class="auth-actions">
+        ${kind === "error" ? `<button type="button" class="retry">Tentar novamente</button>` : ""}
+        <button type="button" class="secondary-button done">Fechar</button>
+      </div>`;
+    body.querySelector(".done").addEventListener("click", close);
+    const retry = body.querySelector(".retry");
+    if (retry) retry.addEventListener("click", () => renderSelect());
+  }
+
+  async function open() {
+    if (!currentGroup || !currentMachine) return;
+    state = { group: currentGroup, machine: currentMachine, rows: [], max: 10, selected: null, qty: 1, filter: "" };
+    overlay.querySelector(".print-machine").textContent = `Máquina: ${currentMachine}`;
+    body.innerHTML = message("info", "Carregando linhas da planilha...");
+    overlay.classList.remove("hidden");
+    try {
+      const data = await api(`/api/print/rows/${encodeURIComponent(currentGroup)}/${encodeURIComponent(currentMachine)}`);
+      if (!state) return;
+      state.rows = data.rows || [];
+      state.max = data.max_labels || 10;
+      state.printerError = data.printer_ready ? null : data.printer_error;
+      renderSelect();
+    } catch (error) {
+      if (!state) return;
+      body.innerHTML = message("error", `Não foi possível carregar as linhas: ${error.message}`) +
+        `<div class="auth-actions"><button type="button" class="secondary-button done">Fechar</button></div>`;
+      body.querySelector(".done").addEventListener("click", close);
+    }
+  }
+
+  button.addEventListener("click", open);
+  button.addEventListener("mousedown", (e) => e.stopPropagation());
+})();

@@ -13,6 +13,8 @@ from urllib.parse import unquote, urlparse
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
 
+import impressao
+
 BASE = Path(__file__).resolve().parent
 
 with open(BASE / "config.json", "r", encoding="utf-8-sig") as f:
@@ -841,6 +843,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
+            if path == "/api/print":
+                return self._handle_print()
+
             if path == "/api/dashboard/logout":
                 session = get_dashboard_session(self)
                 if session:
@@ -924,6 +929,10 @@ class Handler(SimpleHTTPRequestHandler):
                     traceback.print_exc()
                     return api_error(self, 500, "dashboard_error", f"Falha ao montar o Dashboard PCP: {exc}")
 
+            # Linhas disponíveis para etiqueta + situação da impressora da máquina.
+            if len(parts) == 5 and parts[:3] == ["api", "print", "rows"]:
+                return self._print_rows(parts[3], parts[4])
+
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "production":
                 group = parts[2]
                 machine = parts[3]
@@ -963,6 +972,53 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as exc:
             traceback.print_exc()
             return api_error(self, 500, "server_error", f"Erro interno: {exc}")
+
+    # ------------------------------------------------------------------
+    # Impressão de etiquetas (ZPL via TCP 9100) — ver impressao.py
+    # ------------------------------------------------------------------
+    def _print_rows(self, group, machine):
+        try:
+            cfg = impressao.load_config()
+        except Exception as exc:
+            return api_error(self, 500, "print_config", f"Configuração de impressoras inválida: {exc}")
+        printer_error = None
+        try:
+            impressao.printer_for(machine, cfg)
+        except impressao.PrintError as err:
+            printer_error = err.message
+        try:
+            data = get_group_machine(group, machine, force_reload=True)
+        except Exception as exc:
+            return api_error(self, 404, "not_found", f"Não foi possível ler a planilha da máquina: {exc}")
+        return self._send_json({
+            "ok": True,
+            "machine": machine,
+            "max_labels": cfg["max_labels"],
+            "printer_ready": printer_error is None,
+            "printer_error": printer_error,
+            "rows": impressao.printable_rows(data.get("rows", [])),
+        })
+
+    def _handle_print(self):
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length <= 0 or length > 10_000:
+            return api_error(self, 400, "invalid_request", "Pedido de impressão inválido.")
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError
+        except Exception:
+            return api_error(self, 400, "invalid_json", "Pedido de impressão inválido.")
+        try:
+            result = impressao.handle_print_request(
+                payload,
+                client_ip=self.client_address[0],
+                read_rows=lambda g, m: get_group_machine(g, m, force_reload=True),
+            )
+        except impressao.PrintError as err:
+            body = {"ok": False, "error": err.message, "stage": err.stage, "uncertain": err.uncertain}
+            return self._send_json(body, err.status)
+        return self._send_json(result, 200 if result.get("ok") else 409)
 
     def log_message(self, fmt, *args):
         print(

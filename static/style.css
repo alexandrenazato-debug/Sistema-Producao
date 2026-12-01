@@ -409,3 +409,41 @@ header > .brand .brand-text {
 body.has-selection{padding-bottom:90px}
 .selection-bar .sel-copied{color:#9be7a4;font-weight:700}
 .sel-hint{font-size:12px;color:#687681;margin-left:12px}
+
+/* Botão "Imprimir etiqueta" (ao lado do ONLINE) */
+.print-label-button{padding:6px 12px;font-size:12px;background:#1b4f8a;color:#fff;border-color:#1b4f8a}
+.print-label-button:hover{background:#163f6e}
+.print-label-button:disabled{background:#e9edf1;color:#9aa5ae;border-color:#d5dce2;cursor:not-allowed}
+.label-qty-modal input[type=number]{font-size:20px;text-align:center}
+.label-qty-total{font-size:13px;font-weight:700;color:#1b4f8a;min-height:16px;margin:4px 0}
+/* Janela "Imprimir OP" */
+.print-modal{width:min(920px,94vw);max-width:none;max-height:90vh;display:flex;flex-direction:column}
+.print-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.print-machine{font-weight:700;color:#1b4f8a}
+.print-body{display:flex;flex-direction:column;gap:10px;min-height:0}
+.print-filter{width:100%;padding:8px 10px;border:1px solid #ccd5dd;border-radius:8px;font:inherit}
+.print-list{overflow:auto;max-height:45vh;border:1px solid #dde3e8;border-radius:8px}
+.print-list table{width:100%;border-collapse:collapse;font-size:13px}
+.print-list th{position:sticky;top:0;background:#123a66;color:#fff;text-align:left;padding:6px 8px;white-space:nowrap}
+.print-list td{padding:6px 8px;border-top:1px solid #eef1f4;cursor:pointer}
+.print-list tr:hover td{background:#f3f7fb}
+.print-list tr.sel td{background:#fff3c4}
+.print-list .num{text-align:right}
+.mono{font-family:Consolas,monospace}
+.print-empty{padding:16px;text-align:center;color:#687681}
+.print-qty{display:flex;align-items:flex-end;gap:12px}
+.print-qty input{width:110px;font-size:18px;text-align:center}
+.print-qty small{color:#687681}
+.print-msg{padding:8px 10px;border-radius:8px;font-size:13px}
+.print-msg.error{background:#fde8e8;color:#9b1c1c}
+.print-msg.info{background:#e8f1fb;color:#1b4f8a}
+.print-confirm{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.print-confirm div{background:#f4f6f8;border-radius:8px;padding:8px 10px}
+.print-confirm .wide{grid-column:span 2}
+.print-confirm span{display:block;font-size:11px;color:#687681}
+.print-confirm strong{font-size:16px}
+.print-result{border-radius:10px;padding:14px}
+.print-result p{margin:6px 0}
+.print-result.ok{background:#e6f6ec;color:#14532d}
+.print-result.warn{background:#fff4d6;color:#7a4d00}
+.print-result.error{background:#fde8e8;color:#9b1c1c}
