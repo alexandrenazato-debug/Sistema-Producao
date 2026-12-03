@@ -1,6 +1,9 @@
 {
   "_comentario": "Mapeamento centralizado máquina -> IP da impressora Zebra (porta 9100). Vários IPs repetidos são intencionais (impressora compartilhada). Use o nome da máquina exatamente como aparece no sistema. Alterações valem sem reiniciar o serviço.",
   "max_etiquetas_por_impressao": 10,
+  "_comentario_ajuste": "Ajuste fino da posição da impressão, em pontos (8 pontos = 1 mm). Positivo move para a direita/para baixo; negativo, para a esquerda/para cima.",
+  "ajuste_horizontal_pontos": 0,
+  "ajuste_vertical_pontos": 0,
   "_comentario_habilitadas": "Todas as máquinas do mapeamento estão liberadas. Para restringir, crie a chave maquinas_habilitadas com a lista das máquinas permitidas, ex.: [\"MQPRN0014\"].",
   "impressoras": {
     "MQPRN0014": "192.168.0.76",

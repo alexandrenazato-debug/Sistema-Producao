@@ -1,5 +1,5 @@
 """
-IMPRESSÃO DE ETIQUETAS (ZPL) — Zebra ZD230, 203 DPI, etiqueta 80 x 45 mm
+IMPRESSÃO DE ETIQUETAS (ZPL) — Zebra ZD230, 203 DPI, etiqueta 80 x 39 mm
 ============================================================================
 
 Fluxo: o navegador pede a impressão ao servidor; o servidor valida tudo,
@@ -34,9 +34,9 @@ PRINTER_PORT = 9100
 CONNECT_TIMEOUT = 5      # segundos para abrir a conexão com a impressora
 SEND_TIMEOUT = 10        # segundos para enviar os dados
 
-# Etiqueta 80 x 45 mm em 203 DPI (8 pontos por mm).
+# Etiqueta 80 x 39 mm em 203 DPI (8 pontos por mm).
 LABEL_WIDTH = 640
-LABEL_HEIGHT = 360
+LABEL_HEIGHT = 312
 
 _log_lock = threading.Lock()
 _printer_locks = {}
@@ -72,7 +72,10 @@ def load_config():
     enabled = cfg.get("maquinas_habilitadas")
     if enabled is not None:
         enabled = {str(m).strip().upper() for m in enabled}
-    return {"max_labels": max_labels, "printers": printers, "enabled": enabled}
+    offset_x = int(cfg.get("ajuste_horizontal_pontos", 0) or 0)
+    offset_y = int(cfg.get("ajuste_vertical_pontos", 0) or 0)
+    return {"max_labels": max_labels, "printers": printers, "enabled": enabled,
+            "offset_x": offset_x, "offset_y": offset_y}
 
 
 def printer_for(machine, cfg):
@@ -295,12 +298,68 @@ def logo_zpl(x, y, target_height):
 # ZPL
 # ---------------------------------------------------------------------------
 
+def _zpl_escape(text):
+    """Codifica ^ ~ _ para uso com ^FH (evita quebrar o comando ZPL)."""
+    return text.replace("_", "_5F").replace("^", "_5E").replace("~", "_7E")
+
+
+def _clean(value):
+    return " ".join(_text(value).split())
+
+
 def _zpl_text(value, max_len):
-    """Texto seguro para ZPL: remove quebras e codifica ^ ~ _ via ^FH."""
-    text = " ".join(_text(value).split())
+    """Texto seguro para ZPL, cortado em max_len caracteres."""
+    text = _clean(value)
     if len(text) > max_len:
         text = text[:max_len - 3].rstrip() + "..."
-    return text.replace("_", "_5F").replace("^", "_5E").replace("~", "_7E")
+    return _zpl_escape(text)
+
+
+# Largura média de um caractere da fonte 0 (A0) em relação à largura pedida.
+# Valor conservador (maiúsculas e dígitos), para o texto nunca passar do quadro.
+_CHAR_RATIO = 0.64
+
+
+def _fits(text, width, char_w):
+    return len(text) * char_w * _CHAR_RATIO <= width
+
+
+def fit_text(x, y, width, value, height, lines=1, min_ratio=0.55, line_gap=2, align="L"):
+    """Escreve o texto dentro de um espaço de `width` pontos sem ultrapassar.
+
+    Ordem: letra normal ou um pouco mais estreita em 1 linha; depois em mais
+    linhas (se permitido); só então letra bem estreita; por último corta com "...".
+    """
+    text = _clean(value)
+    if not text:
+        return ""
+
+    def height_for(n):
+        return height if n == 1 else max(16, int(height * (0.8 if n == 2 else 0.68)))
+
+    def fits(n, w):
+        if n == 1:
+            return _fits(text, width, w)
+        return len(text) * w * _CHAR_RATIO <= width * n * 0.85  # folga para quebra de palavras
+
+    def field(n, h, w, txt):
+        if n == 1 and align == "L":
+            return f"^FO{x},{y}^A0N,{h},{w}^FH_^FD{_zpl_escape(txt)}^FS"
+        return f"^FO{x},{y}^FB{width},{n},{line_gap},{align}^A0N,{h},{w}^FH_^FD{_zpl_escape(txt)}^FS"
+
+    for ratios in ((1.0, 0.9, 0.8, 0.7), (0.62, min_ratio)):
+        for n in range(1, lines + 1):
+            h = height_for(n)
+            for ratio in ratios:
+                w = max(10, int(h * ratio))
+                if fits(n, w):
+                    return field(n, h, w, text)
+    # Não coube: corta o texto.
+    n = lines
+    h = height_for(n)
+    w = max(10, int(h * min_ratio))
+    max_chars = max(4, int(width * n * 0.85 / (w * _CHAR_RATIO)))
+    return field(n, h, w, text[:max_chars - 3].rstrip() + "...")
 
 
 def _fmt_lote(value):
@@ -314,25 +373,45 @@ def _fmt_lote(value):
     return f"{n:,.3f}".rstrip("0").rstrip(".").replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def build_zpl(row, machine, quantity, now):
-    """Etiqueta 80 x 45 mm baseada no modelo aprovado (logo, quadros, QR à direita)."""
+# Área útil: margem de 3 mm nas laterais e 2 mm em cima/embaixo (etiqueta 80 x 39 mm).
+MARGIN = 24
+RIGHT = LABEL_WIDTH - MARGIN      # 616
+MARGIN_Y = 16
+BOTTOM = LABEL_HEIGHT - MARGIN_Y  # 296
+
+
+def build_zpl(row, machine, quantity, now, offset_x=0, offset_y=0):
+    """Etiqueta 80 x 39 mm baseada no modelo aprovado (logo, quadros, QR à direita).
+
+    Todos os textos são ajustados para caber no seu quadro (letra mais estreita,
+    mais linhas ou corte com "..."), nunca ultrapassando os limites.
+    offset_x/offset_y: ajuste fino de posição (pontos) vindo do impressoras.json.
+    """
     op = _text(row.get("OP- ORDEM"))           # texto: zeros à esquerda preservados
-    cod = _zpl_text(row.get("CÓD. INTERNO"), 14)
-    desc = _zpl_text(row.get("DESCRIÇÃO"), 72)
-    lote = _zpl_text(_fmt_lote(row.get("LOTE PLAN")), 9)
-    maq = _zpl_text(machine, 12)
-    op_txt = _zpl_text(op, 14)
     data = now.strftime("%d/%m/%Y")
     hora = now.strftime("%H:%M")
 
     def box(x, y, w, h):
         return f"^FO{x},{y}^GB{w},{h},2^FS"
 
-    def label(x, y, text):
-        return f"^FO{x},{y}^A0N,15,15^FH_^FD{text}^FS"
+    def caption(x, y, text):
+        return f"^FO{x},{y}^A0N,15,15^FD{text}^FS"
 
-    def value(x, y, text, size=28):
-        return f"^FO{x},{y}^A0N,{size},{size}^FH_^FD{text}^FS"
+    L = MARGIN                 # 24
+    COL_R = 448                # fim da coluna de quadros
+    QR_X = 462                 # início da coluna do QR
+    pad = 7
+
+    # Quadros: (x, largura)
+    op_x, op_w = L, 158
+    cod_x, cod_w = op_x + op_w + 6, 150
+    lote_x, lote_w = cod_x + cod_w + 6, COL_R - (cod_x + cod_w + 6)
+    data_w = lote_x - 6 - L
+
+    y_line = 50
+    desc_y, desc_h = 56, 88
+    row1_y, row_h = 150, 66
+    row2_y = row1_y + row_h + 6          # 222 -> termina em 288
 
     z = [
         "^XA",
@@ -340,36 +419,38 @@ def build_zpl(row, machine, quantity, now):
         f"^PW{LABEL_WIDTH}",
         f"^LL{LABEL_HEIGHT}",
         "^LH0,0",
+        f"^LS{-max(-200, min(200, int(offset_x)))}",   # ajuste horizontal (^LS positivo move para a esquerda)
+        f"^LT{max(-120, min(120, int(offset_y)))}",     # ajuste vertical
         "^PON",
         # Cabeçalho: logo + PROMETAL à esquerda, máquina à direita
-        logo_zpl(16, 12, 38),
-        "^FO62,20^A0N,30,30^FDPROMETAL^FS",
-        f"^FO300,22^FB324,1,0,R^A0N,28,28^FH_^FD{maq}^FS",
-        "^FO16,56^GB608,3,3^FS",
-        # Descrição do item
-        box(16, 66, 448, 118),
-        label(24, 72, "DESCRIÇÃO DO ITEM"),
-        f"^FO24,92^FB432,3,4,L^A0N,26,26^FH_^FD{desc}^FS",
+        logo_zpl(L, 16, 28),
+        f"^FO{L + 34},20^A0N,24,24^FDPROMETAL^FS",
+        fit_text(L + 228, 21, RIGHT - (L + 228), machine, 22, align="R"),
+        f"^FO{L},{y_line}^GB{RIGHT - L},3,3^FS",
+        # Descrição do item (até 3 linhas)
+        box(L, desc_y, COL_R - L, desc_h),
+        caption(L + pad, desc_y + 5, "DESCRIÇÃO DO ITEM"),
+        fit_text(L + pad, desc_y + 22, COL_R - L - 2 * pad, row.get("DESCRIÇÃO"), 26, lines=3),
         # OP | CÓD. INTERNO | LOTE PLAN
-        box(16, 192, 178, 74),
-        label(24, 198, "OP"),
-        value(24, 222, op_txt, 27),
-        box(200, 192, 148, 74),
-        label(208, 198, "CÓD. INTERNO"),
-        value(208, 222, cod, 25),
-        box(354, 192, 110, 74),
-        label(362, 198, "LOTE PLAN"),
-        value(362, 222, lote, 27),
+        box(op_x, row1_y, op_w, row_h),
+        caption(op_x + pad, row1_y + 5, "OP"),
+        fit_text(op_x + pad, row1_y + 27, op_w - 2 * pad, op, 26),
+        box(cod_x, row1_y, cod_w, row_h),
+        caption(cod_x + pad, row1_y + 5, "CÓD. INTERNO"),
+        fit_text(cod_x + pad, row1_y + 22, cod_w - 2 * pad, row.get("CÓD. INTERNO"), 24, lines=2),
+        box(lote_x, row1_y, lote_w, row_h),
+        caption(lote_x + pad, row1_y + 5, "LOTE PLAN"),
+        fit_text(lote_x + pad, row1_y + 27, lote_w - 2 * pad, _fmt_lote(row.get("LOTE PLAN")), 26),
         # DATA | HORA
-        box(16, 274, 332, 72),
-        label(24, 280, "DATA"),
-        value(24, 304, data),
-        box(354, 274, 110, 72),
-        label(362, 280, "HORA"),
-        value(362, 304, hora),
+        box(L, row2_y, data_w, row_h),
+        caption(L + pad, row2_y + 5, "DATA"),
+        fit_text(L + pad, row2_y + 27, data_w - 2 * pad, data, 26),
+        box(lote_x, row2_y, lote_w, row_h),
+        caption(lote_x + pad, row2_y + 5, "HORA"),
+        fit_text(lote_x + pad, row2_y + 27, lote_w - 2 * pad, hora, 26),
         # QR Code à direita: conteúdo = somente a OP- ORDEM
-        f"^FO478,96^BQN,2,6^FDMA,{op}^FS",
-        f"^FO470,262^FB154,1,0,C^A0N,18,18^FH_^FDOP {op_txt}^FS",
+        f"^FO{QR_X + 8},{desc_y}^BQN,2,5^FDMA,{op}^FS",
+        fit_text(QR_X, row1_y + 30, RIGHT - QR_X, "OP " + op, 16),
         f"^PQ{quantity},0,1,Y",      # exatamente N etiquetas neste envio
         "^XZ",
     ]
@@ -492,7 +573,7 @@ def handle_print_request(payload, client_ip, read_rows, now=None, sender=send_to
         entry["cod_interno"] = _text(row.get("CÓD. INTERNO"))
         entry["etapa"] = "validado"
 
-        zpl = build_zpl(row, machine, qty, now)
+        zpl = build_zpl(row, machine, qty, now, cfg["offset_x"], cfg["offset_y"])
         sender(ip, zpl)
         entry["etapa"] = "enviado"
         entry["resultado"] = "Dados enviados à impressora"
