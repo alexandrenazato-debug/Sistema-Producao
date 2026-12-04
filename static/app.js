@@ -963,6 +963,11 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
         </label>
         <small>Máximo de ${s.max} etiquetas por impressão.</small>
       </div>
+      ${s.saida ? `<div class="print-saida ${s.selected === "saida" ? "sel" : ""}">
+        <input type="radio" name="print-row" ${s.selected === "saida" ? "checked" : ""}>
+        <div><span>Última OP que saiu da fila${s.saida.saiu_em ? ` (saiu em ${escapeHtml(s.saida.saiu_em)})` : ""}</span>
+        <strong><span class="mono">${escapeHtml(s.saida.op)}</span> · ${escapeHtml(s.saida.cod)} · ${escapeHtml(s.saida.descricao)} · Lote ${escapeHtml(fmtNum(s.saida.lote_plan))}</strong></div>
+      </div>` : ""}
       <div class="auth-actions">
         <button type="button" class="go" ${s.blocked ? "disabled" : ""}>Continuar</button>
         <button type="button" class="secondary-button cancel">Cancelar</button>
@@ -978,6 +983,8 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
     body.querySelectorAll("tbody tr").forEach(tr => tr.addEventListener("click", () => {
       s.selected = Number(tr.dataset.index); keep(); renderSelect();
     }));
+    const saidaBox = body.querySelector(".print-saida");
+    if (saidaBox) saidaBox.addEventListener("click", () => { s.selected = "saida"; keep(); renderSelect(); });
     body.querySelector(".cancel").addEventListener("click", close);
     body.querySelector(".go").addEventListener("click", () => {
       keep();
@@ -996,11 +1003,11 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
   // ---- Passo 2: confirmação ----
   function renderConfirm() {
     const s = state;
-    const row = s.rows.find(r => r.index === s.selected);
+    const row = s.selected === "saida" ? s.saida : s.rows.find(r => r.index === s.selected);
     body.innerHTML = `
       <div class="print-confirm">
         <div><span>Máquina</span><strong>${escapeHtml(s.machine)}</strong></div>
-        <div><span>OP selecionada</span><strong class="mono">${escapeHtml(row.op)}</strong></div>
+        <div><span>OP selecionada</span><strong class="mono">${escapeHtml(row.op)}</strong>${s.selected === "saida" ? " <em>(OP que saiu da fila)</em>" : ""}</div>
         <div><span>Cód. interno</span><strong>${escapeHtml(row.cod)}</strong></div>
         <div><span>Quantidade</span><strong>${escapeHtml(s.qty)} etiqueta(s)</strong></div>
         <div class="wide ${s.printer === s.defaultPrinter ? "" : "printer-changed"}"><span>Impressora</span><strong>${escapeHtml(s.printer)}${s.printer === s.defaultPrinter ? " (padrão da máquina)" : " — ATENÇÃO: diferente da impressora padrão da máquina"}</strong></div>
@@ -1032,6 +1039,7 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
         body: JSON.stringify({
           group: s.group, machine: s.machine, op: row.op, cod: row.cod,
           index: row.index, quantity: Number(s.qty), request_id: s.request_id, printer: s.printer,
+          source: s.selected === "saida" ? "saida" : "planilha",
         }),
         signal: controller.signal,
       });
@@ -1095,6 +1103,7 @@ $("#detail-close")?.addEventListener("click", () => $("#dashboard-detail").class
       state.printers = data.printers || [];
       state.defaultPrinter = data.default_printer || "";
       state.printer = state.defaultPrinter;
+      state.saida = data.saida || null;
       renderSelect();
     } catch (error) {
       if (!state) return;

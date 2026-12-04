@@ -74,8 +74,12 @@ def load_config():
         enabled = {str(m).strip().upper() for m in enabled}
     offset_x = int(cfg.get("ajuste_horizontal_pontos", 0) or 0)
     offset_y = int(cfg.get("ajuste_vertical_pontos", 0) or 0)
+    height_mm = float(cfg.get("altura_etiqueta_mm", 39) or 39)
+    if not 39 <= height_mm <= 60:
+        raise ValueError("altura_etiqueta_mm deve ficar entre 39 e 60.")
     return {"max_labels": max_labels, "printers": printers, "enabled": enabled,
-            "offset_x": offset_x, "offset_y": offset_y}
+            "offset_x": offset_x, "offset_y": offset_y,
+            "height_mm": height_mm}
 
 
 def printer_for(machine, cfg):
@@ -194,6 +198,96 @@ def printable_rows(rows):
             "cor": r.get("_cor", "normal"),
         })
     return result
+
+
+# ---------------------------------------------------------------------------
+# OP que saiu da fila
+# ---------------------------------------------------------------------------
+# Quando a primeira OP da fila sai da planilha, ela continua disponível para
+# impressão até a próxima primeira da fila sair e tomar o lugar dela.
+# Guardado em fila_ops.json para sobreviver a reinício do serviço.
+
+QUEUE_FILE = BASE / "fila_ops.json"
+_RAW_KEYS = ("OP- ORDEM", "CÓD. INTERNO", "DESCRIÇÃO", "LOTE PLAN", "SALDO", "CLIENTE", "MATERIAL")
+_queue_lock = threading.Lock()
+_queue_state = None
+
+
+def _queue_load():
+    global _queue_state
+    if _queue_state is None:
+        try:
+            with open(QUEUE_FILE, "r", encoding="utf-8") as f:
+                _queue_state = json.load(f)
+            if not isinstance(_queue_state, dict):
+                _queue_state = {}
+        except Exception:
+            _queue_state = {}
+    return _queue_state
+
+
+def _queue_save():
+    tmp = QUEUE_FILE.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(_queue_state, f, ensure_ascii=False)
+    tmp.replace(QUEUE_FILE)
+
+
+def _slim(row):
+    return {k: row.get(k) for k in _RAW_KEYS}
+
+
+def _key(row):
+    return (_text(row.get("OP- ORDEM")), _text(row.get("CÓD. INTERNO")))
+
+
+def track_queue(machine, rows, now=None):
+    """Compara a fila atual com a anterior e guarda a primeira OP que saiu."""
+    machine = str(machine).strip().upper()
+    current = [_slim(r) for r in rows if _text(r.get("OP- ORDEM"))]
+    if not current:
+        return  # planilha vazia/ilegível: não conclui nada
+    with _queue_lock:
+        state = _queue_load()
+        info = state.get(machine) or {}
+        prev = info.get("rows") or []
+        changed = [_key(r) for r in prev] != [_key(r) for r in current]
+        if prev and _key(prev[0]) not in {_key(r) for r in current}:
+            # A primeira saiu. Se várias saíram de uma vez, fica a última delas
+            # (a que estava logo antes da nova primeira).
+            new_first = _key(current[0])
+            prev_keys = [_key(r) for r in prev]
+            stop = prev_keys.index(new_first) if new_first in prev_keys else len(prev)
+            cur_keys = {_key(r) for r in current}
+            gone = [r for r in prev[:stop] if _key(r) not in cur_keys] or [prev[0]]
+            saida = dict(gone[-1])
+            saida["saiu_em"] = (now or datetime.now(BRASILIA)).strftime("%d/%m/%Y %H:%M")
+            info["saida"] = saida
+            changed = True
+        if changed:
+            info["rows"] = current
+            state[machine] = info
+            _queue_save()
+
+
+def get_departed(machine):
+    """OP que saiu da fila desta máquina (formato da lista de impressão) ou None."""
+    with _queue_lock:
+        saida = (_queue_load().get(str(machine).strip().upper()) or {}).get("saida")
+    if not saida:
+        return None
+    item = printable_rows([saida])[0]
+    item["index"] = -1
+    item["saiu_em"] = saida.get("saiu_em", "")
+    return item
+
+
+def _departed_row(machine, op, cod):
+    with _queue_lock:
+        saida = (_queue_load().get(str(machine).strip().upper()) or {}).get("saida")
+    if not saida or _key(saida) != (_text(op), _text(cod)):
+        raise PrintError("A OP que saiu da fila mudou. Reabra a janela e selecione novamente.", "validacao", 409)
+    return saida
 
 
 # ---------------------------------------------------------------------------
@@ -380,13 +474,15 @@ MARGIN_Y = 16
 BOTTOM = LABEL_HEIGHT - MARGIN_Y  # 296
 
 
-def build_zpl(row, machine, quantity, now, offset_x=0, offset_y=0):
-    """Etiqueta 80 x 39 mm baseada no modelo aprovado (logo, quadros, QR à direita).
+def build_zpl(row, machine, quantity, now, offset_x=0, offset_y=0, height_mm=39):
+    """Layout de 80 x 39 mm (centralizado na altura do papel) baseado no modelo aprovado (logo, quadros, QR à direita).
 
     Todos os textos são ajustados para caber no seu quadro (letra mais estreita,
     mais linhas ou corte com "..."), nunca ultrapassando os limites.
     offset_x/offset_y: ajuste fino de posição (pontos) vindo do impressoras.json.
     """
+    label_len = int(round(float(height_mm) * 8))   # altura real do papel em pontos
+    center_y = max(0, (label_len - LABEL_HEIGHT) // 2)  # centraliza o layout de 39 mm
     op = _text(row.get("OP- ORDEM"))           # texto: zeros à esquerda preservados
     data = now.strftime("%d/%m/%Y")
     hora = now.strftime("%H:%M")
@@ -406,7 +502,6 @@ def build_zpl(row, machine, quantity, now, offset_x=0, offset_y=0):
     op_x, op_w = L, 158
     cod_x, cod_w = op_x + op_w + 6, 150
     lote_x, lote_w = cod_x + cod_w + 6, COL_R - (cod_x + cod_w + 6)
-    data_w = lote_x - 6 - L
 
     y_line = 50
     desc_y, desc_h = 56, 88
@@ -417,34 +512,37 @@ def build_zpl(row, machine, quantity, now, offset_x=0, offset_y=0):
         "^XA",
         "^CI28",                     # UTF-8 (acentos)
         f"^PW{LABEL_WIDTH}",
-        f"^LL{LABEL_HEIGHT}",
+        f"^LL{label_len}",
         "^LH0,0",
         f"^LS{-max(-200, min(200, int(offset_x)))}",   # ajuste horizontal (^LS positivo move para a esquerda)
-        f"^LT{max(-120, min(120, int(offset_y)))}",     # ajuste vertical
+        f"^LT{max(-120, min(120, int(offset_y) + center_y))}",  # centraliza + ajuste vertical
         "^PON",
         # Cabeçalho: logo + PROMETAL à esquerda, máquina à direita
         logo_zpl(L, 16, 28),
         f"^FO{L + 34},20^A0N,24,24^FDPROMETAL^FS",
         fit_text(L + 228, 21, RIGHT - (L + 228), machine, 22, align="R"),
         f"^FO{L},{y_line}^GB{RIGHT - L},3,3^FS",
-        # Descrição do item (até 3 linhas)
+        # Quadro grande: valor da coluna DESCRIÇÃO, com o título "CÓD. INTERNO"
         box(L, desc_y, COL_R - L, desc_h),
-        caption(L + pad, desc_y + 5, "DESCRIÇÃO DO ITEM"),
+        caption(L + pad, desc_y + 5, "CÓD. INTERNO"),
         fit_text(L + pad, desc_y + 22, COL_R - L - 2 * pad, row.get("DESCRIÇÃO"), 26, lines=3),
-        # OP | CÓD. INTERNO | LOTE PLAN
+        # OP | (CÓD. INTERNO com título "DESCRIÇÃO DO ITEM") | LOTE PLAN
         box(op_x, row1_y, op_w, row_h),
         caption(op_x + pad, row1_y + 5, "OP"),
         fit_text(op_x + pad, row1_y + 27, op_w - 2 * pad, op, 26),
         box(cod_x, row1_y, cod_w, row_h),
-        caption(cod_x + pad, row1_y + 5, "CÓD. INTERNO"),
+        caption(cod_x + pad, row1_y + 5, "DESCRIÇÃO DO ITEM"),
         fit_text(cod_x + pad, row1_y + 22, cod_w - 2 * pad, row.get("CÓD. INTERNO"), 24, lines=2),
         box(lote_x, row1_y, lote_w, row_h),
         caption(lote_x + pad, row1_y + 5, "LOTE PLAN"),
         fit_text(lote_x + pad, row1_y + 27, lote_w - 2 * pad, _fmt_lote(row.get("LOTE PLAN")), 26),
-        # DATA | HORA
-        box(L, row2_y, data_w, row_h),
-        caption(L + pad, row2_y + 5, "DATA"),
-        fit_text(L + pad, row2_y + 27, data_w - 2 * pad, data, 26),
+        # MATÉRIA-PRIMA | DATA | HORA
+        box(op_x, row2_y, op_w, row_h),
+        caption(op_x + pad, row2_y + 5, "MATÉRIA-PRIMA"),
+        fit_text(op_x + pad, row2_y + 27, op_w - 2 * pad, _text(row.get("MATERIAL")), 26),
+        box(cod_x, row2_y, cod_w, row_h),
+        caption(cod_x + pad, row2_y + 5, "DATA"),
+        fit_text(cod_x + pad, row2_y + 27, cod_w - 2 * pad, data, 26),
         box(lote_x, row2_y, lote_w, row_h),
         caption(lote_x + pad, row2_y + 5, "HORA"),
         fit_text(lote_x + pad, row2_y + 27, lote_w - 2 * pad, hora, 26),
@@ -562,18 +660,22 @@ def handle_print_request(payload, client_ip, read_rows, now=None, sender=send_to
         qty = validate_quantity(payload.get("quantity"), cfg["max_labels"])
         entry["quantidade"] = qty
 
-        try:
-            sheet = read_rows(group, machine)
-        except Exception as exc:
-            raise PrintError(f"Não foi possível ler a planilha da máquina: {exc}", "validacao", 502)
-        index = payload.get("index")
-        index = index if isinstance(index, int) and not isinstance(index, bool) else -1
-        row = find_row(sheet.get("rows", []), payload.get("op"), payload.get("cod"), index)
+        if payload.get("source") == "saida":
+            row = _departed_row(machine, payload.get("op"), payload.get("cod"))
+            entry["origem"] = "OP que saiu da fila"
+        else:
+            try:
+                sheet = read_rows(group, machine)
+            except Exception as exc:
+                raise PrintError(f"Não foi possível ler a planilha da máquina: {exc}", "validacao", 502)
+            index = payload.get("index")
+            index = index if isinstance(index, int) and not isinstance(index, bool) else -1
+            row = find_row(sheet.get("rows", []), payload.get("op"), payload.get("cod"), index)
         entry["op"] = _text(row.get("OP- ORDEM"))
         entry["cod_interno"] = _text(row.get("CÓD. INTERNO"))
         entry["etapa"] = "validado"
 
-        zpl = build_zpl(row, machine, qty, now, cfg["offset_x"], cfg["offset_y"])
+        zpl = build_zpl(row, machine, qty, now, cfg["offset_x"], cfg["offset_y"], cfg["height_mm"])
         sender(ip, zpl)
         entry["etapa"] = "enviado"
         entry["resultado"] = "Dados enviados à impressora"

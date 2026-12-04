@@ -445,13 +445,18 @@ def get_group_machine(group, machine, force_reload=False):
     last_error = None
     for arquivo in get_group_workbook_paths(group_cfg):
         try:
-            return read_machine(arquivo, machine, force_reload=force_reload)
+            data = read_machine(arquivo, machine, force_reload=force_reload)
         except (KeyError, FileNotFoundError) as exc:
             last_error = exc
             continue
         except Exception as exc:
             last_error = exc
             continue
+        try:
+            impressao.track_queue(machine, data.get("rows", []))
+        except Exception as exc:
+            print(f"[fila_ops] {machine}: {exc}")
+        return data
 
     raise KeyError(f"Não foi possível localizar a máquina {machine} nos XLSM do grupo {group}: {last_error}")
 
@@ -1002,6 +1007,7 @@ class Handler(SimpleHTTPRequestHandler):
             "default_printer": default_printer,
             "printers": impressao.printer_options(cfg),
             "rows": impressao.printable_rows(data.get("rows", [])),
+            "saida": impressao.get_departed(machine),
         })
 
     def _handle_print(self):
@@ -1032,6 +1038,23 @@ class Handler(SimpleHTTPRequestHandler):
         )
 
 
+def queue_watcher():
+    """A cada minuto relê as máquinas para perceber a OP que saiu da fila,
+    mesmo sem ninguém com a tela aberta."""
+    while True:
+        for group, group_cfg in CONFIG.get("workbooks", {}).items():
+            try:
+                machines = get_group_machines(group, group_cfg)
+            except Exception:
+                continue
+            for machine in machines:
+                try:
+                    get_group_machine(group, machine)
+                except Exception:
+                    pass
+        time.sleep(60)
+
+
 def main():
     server_cfg = CONFIG.get("server", {})
     host = server_cfg.get("host", "0.0.0.0")
@@ -1051,6 +1074,7 @@ def main():
     scheduler = threading.Thread(target=snapshot_scheduler, name="snapshot-diario", daemon=True)
     scheduler.start()
     print("Snapshot diário: todos os dias às 06:00")
+    threading.Thread(target=queue_watcher, name="fila-ops", daemon=True).start()
 
     try:
         server.serve_forever()
